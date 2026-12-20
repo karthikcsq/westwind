@@ -36,7 +36,9 @@ Exit Windows Steam completely before changing settings, then use **Play** on the
 
 Open `~/Applications/Westwind.app`. After installing the free [Black Myth benchmark](https://store.steampowered.com/app/3132990/) in Windows Steam, choose **Black Myth: Wukong** and **Play**, press a key at the title screen, then choose **Benchmark** and confirm. Shader compilation can take a minute. Use the standard launch mode. The saved run on the test machine is a local screenshot.
 
-After you own [Horizon Forbidden West Complete Edition](https://store.steampowered.com/app/2420110/), choose it and click **Install**. Confirm the download inside Windows Steam. Steam lists 150 GB of SSD space. **Play** appears once the default library reports a complete installation. Start at a low preset with frame generation off and check motion and audio in gameplay before raising settings. Westwind has no checkout flow.
+After you own [Horizon Forbidden West Complete Edition](https://store.steampowered.com/app/2420110/), choose it and click **Install**. Confirm the download inside Windows Steam. Steam lists 150 GB of SSD space. While Steam is installing the game, choose **Downloads** to see live progress or resume a paused transfer. **Play** appears once the default library reports a complete installation. Start at a low preset with frame generation off and check motion and audio in gameplay before raising settings. Westwind has no checkout flow.
+
+**Show Steam** opens the Windows client. Under Wine, Steam and its web helper can each show a Dock icon. Leave both running during downloads. Westwind reads the install state from Steam’s default library and leaves progress percentages to Steam because saved byte counts can lag behind.
 
 **Other App ID** accepts numeric IDs. **Windows Program** starts a trusted EXE from its own directory. Arguments are saved per title and passed without shell expansion. Quote values containing spaces and use single quotes around Windows paths. Never put credentials in launch arguments. Choose **Logs** for results, timing files and startup errors.
 
@@ -69,6 +71,7 @@ Westwind uses [MetalSharp Wine 17.0 for x86-64](https://github.com/metalsharp/Me
 ww="$HOME/Applications/Westwind.app/Contents/Resources/westwind"
 "$ww" doctor
 "$ww" steam
+"$ww" downloads
 "$ww" install 3132990
 "$ww" play 3132990 -dx12 -windowed -ResX=1440 -ResY=900 -nosound -NoVSync
 "$ww" tune 1080
@@ -81,7 +84,7 @@ WESTWIND_RENDERER=dxmt "$ww" probe
 "$ww" logs
 ```
 
-The CLI defaults to D3DMetal independently of the GUI preference. Steam commands request a launch or install. Check Steam for the outcome. To open a local program, use `"$ww" run "/path/to/game.exe" -windowed`.
+The CLI defaults to D3DMetal independently of the GUI preference. Steam requests wait up to about two seconds for immediate startup errors. Check Windows Steam for the outcome. Other EXEs and benchmarks run to completion. The doctor command lists optional tests separately so you can remove large benchmarks after testing. To open a local program, use `"$ww" run "/path/to/game.exe" -windowed`.
 
 ## Validation
 
@@ -90,14 +93,14 @@ for script in westwind build.sh setup.sh test-launcher.sh; do zsh -n "$script" |
 bash -n test-metrics.sh
 bash -n test-tune.sh
 plutil -lint Info.plist
-swiftc -parse-as-library -typecheck Westwind.swift
+swiftc -parse-as-library -typecheck Westwind.swift SteamState.swift
 ./test-launcher.sh
 ./test-metrics.sh
 ./test-tune.sh
 codesign --verify --strict --deep "$HOME/Applications/Westwind.app"
 ```
 
-The shell test uses a fake Wine process in private scratch. The metrics tests use synthetic frame data. Use the installed app for the hardware checks.
+The launcher tests use synthetic Steam manifests and a fake Wine process in private scratch. They cover a Steam client that stays open after the request. The metrics tests use synthetic frame data. Use the installed app for the hardware checks.
 
 
 ## License and contributions

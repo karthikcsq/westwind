@@ -20,7 +20,7 @@ cp Info.plist "$app/Contents/"
 install -m 755 westwind "$res/"
 swiftc -O tune.swift -o "$res/tune"
 swiftc -O metrics.swift -o "$res/metrics"
-swiftc -O -parse-as-library Westwind.swift -o "$app/Contents/MacOS/Westwind"
+swiftc -O -parse-as-library Westwind.swift SteamState.swift -o "$app/Contents/MacOS/Westwind"
 swift icon.swift "$work/icon.png"
 for size in 16 32 128 256 512; do
     sips -z "$size" "$size" "$work/icon.png" --out "$icons/icon_${size}x${size}.png" >/dev/null

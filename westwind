@@ -13,12 +13,12 @@ steam="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
 ue="$base/Benchmarks/UE5Benchmark-Windows"
 logs="$base/Logs"
 fail() { print -ru2 -- "$*"; exit 1; }
-usage() { fail 'Usage: westwind doctor | steam | play ID [args...] | install ID | run FILE.exe [args...] | tune [720|1080] | tuned [720|1080] | compare [720|1080] | benchmark [720|1080] | gravity [720|1080] | probe | logs'; }
+usage() { fail 'Usage: westwind doctor | steam | downloads | play ID [args...] | install ID | run FILE.exe [args...] | tune [720|1080] | tuned [720|1080] | compare [720|1080] | benchmark [720|1080] | gravity [720|1080] | probe | logs'; }
 action=${1:-help}
 (( $# )) && shift
 case "$action" in
     logs) mkdir -p "$logs"; exec open "$logs" ;;
-    doctor|steam|play|install|run|tune|tuned|compare|benchmark|gravity|probe) ;;
+    doctor|steam|downloads|play|install|run|tune|tuned|compare|benchmark|gravity|probe) ;;
     *) usage ;;
 esac
 unset DXMT_RUNTIME_DIR
@@ -45,7 +45,23 @@ run_wine() {
     local rc=0
     # Record the action, not the user's launch arguments.
     print -r -- "Westwind $action  requested renderer=$GRAPHICS_BACKEND ${DXMT_RUNTIME_DIR:+(Mullion Lab)}" >> "$log"
-    "$wine" "$@" >> "$log" 2>&1 || rc=$?
+    if [[ "$1" == steam.exe ]]; then
+        # On a cold launch steam.exe stays alive until the user quits Steam.
+        # Catch immediate failures, then leave Steam with no open launcher pipes.
+        "$wine" "$@" </dev/null >> "$log" 2>&1 &
+        local client=$! attempt
+        for (( attempt=0; attempt<20; attempt++ )); do
+            kill -0 "$client" 2>/dev/null || break
+            sleep 0.1
+        done
+        if kill -0 "$client" 2>/dev/null; then
+            print -r -- "Steam process still running. Check Windows Steam for the result." >> "$log"
+            return 0
+        fi
+        wait "$client" || rc=$?
+    else
+        "$wine" "$@" >> "$log" 2>&1 || rc=$?
+    fi
     print -r -- "Wine process exit=$rc" >> "$log"
     if (( rc != 0 )); then
         if [[ "$1" == steam.exe && "$rc" == 42 ]] && grep -q 'Update complete, launching Steam' "$log"; then return 0; fi
@@ -71,16 +87,23 @@ case "$action" in
         sysctl -n machdep.cpu.brand_string
         print -r -- "Renderer: $GRAPHICS_BACKEND ${DXMT_RUNTIME_DIR:+(Mullion Lab)}   Prefix: $WINEPREFIX"
         df -h "$base" | tail -1
-        for f in "$steam/steam.exe" "$ue/Benchmark/Binaries/Win64/Benchmark-Win64-Shipping.exe" "$base/Benchmarks/probe.exe" "$WINEPREFIX/drive_c/Program Files/GravityMark/bin/GravityMark.exe"; do
-            [[ -f "$f" ]] || fail "Missing ${f:t}. Run setup.sh."
-            print -r -- "Found ${f:t}"
+        [[ -f "$steam/steam.exe" ]] || fail 'Windows Steam is missing. Run setup.sh.'
+        print 'Found steam.exe'
+        for f in "$ue/Benchmark/Binaries/Win64/Benchmark-Win64-Shipping.exe" "$base/Benchmarks/probe.exe" "$WINEPREFIX/drive_c/Program Files/GravityMark/bin/GravityMark.exe"; do
+            if [[ -f "$f" ]]; then
+                print -r -- "Found ${f:t}"
+            else
+                print -r -- "Optional test missing: ${f:t}"
+            fi
         done ;;
-    steam|play|install)
+    steam|downloads|play|install)
         [[ -f "$steam/steam.exe" ]] || fail 'Windows Steam is missing. Run setup.sh.'
         cd "$steam"
-        if [[ "$action" == steam ]]; then
+        if [[ "$action" == steam || "$action" == downloads ]]; then
             (( $# == 0 )) || usage
-            run_wine steam.exe
+            page=main
+            if [[ "$action" == downloads ]]; then page=downloads; fi
+            run_wine steam.exe "steam://open/$page"
         else
             id=${1:-}
             [[ "$id" == [1-9]* && "$id" == <-> && ${#id} -le 10 ]] && (( id <= 4294967295 )) || fail 'Enter a valid numeric Steam App ID.'

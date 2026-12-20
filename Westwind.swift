@@ -111,7 +111,9 @@ final class Launcher: ObservableObject {
     @Published var benchmarkReady = false
     @Published var tunedHeights: Set<Int> = []
     @Published var scriptReady = false
-    @Published var installed: Set<String> = []
+    @Published private var steamStates: [String: SteamState] = [:]
+
+    func steamState(_ id: String) -> SteamState { steamStates[id] ?? .missing }
     @Published var running: [String: String] = [:]      // task key -> label
     @Published var status: StatusLine?
     @Published var gravityResult: String?
@@ -167,14 +169,14 @@ final class Launcher: ObservableObject {
 
         var ids = Set(LibraryItem.featured.map(\.id))
         if !customID.isEmpty { ids.insert(customID) }
-        // Steam creates the manifest before it downloads the game.
-        let found = ids.filter { id in
-            guard let manifest = try? String(contentsOf: Paths.manifest(for: id), encoding: .utf8),
-                  let line = manifest.split(whereSeparator: \.isNewline).first(where: { $0.contains("\"StateFlags\"") }),
-                  let flags = Int(line.filter(\.isNumber)) else { return false }
-            return flags & 4 != 0
-        }
-        if found != installed { installed = found }
+        let states = Dictionary(uniqueKeysWithValues: ids.map { id in
+            let file = Paths.manifest(for: id)
+            let text = try? String(contentsOf: file, encoding: .utf8)
+            let state: SteamState = text == nil && fm.fileExists(atPath: file.path)
+                ? .attention : SteamState(manifest: text)
+            return (id, state)
+        })
+        if states != steamStates { steamStates = states }
 
         let score = try? String(contentsOf: Paths.logs.appendingPathComponent("gravity.txt"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -266,7 +268,8 @@ final class Launcher: ObservableObject {
         if code == 0 && !signaled {
             let message: String
             switch key {
-            case "steam-client": message = "Steam launch requested."
+            case "steam-client": message = "Requested the Windows Steam window."
+            case "steam-downloads": message = "Check Downloads in Windows Steam."
             case "logs": message = "Opened the log folder."
             case "benchmark": message = "Benchmark complete. Results saved in Logs."
             case "probe": message = "Direct3D 12 pixel check passed."
@@ -397,7 +400,10 @@ struct SymbolTile: View {
 
 struct ContentView: View {
     @StateObject private var launcher = Launcher()
-    @StateObject private var nav = Box<LibraryItem>(.benchmark)
+    @StateObject private var nav = Box<LibraryItem>(
+        FileManager.default.fileExists(atPath: Paths.benchmarkExe.path)
+            ? .benchmark : LibraryItem.featured.first.map(LibraryItem.steam) ?? .customID
+    )
 
     private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
 
@@ -465,7 +471,7 @@ struct Sidebar: View {
                         } label: {
                             Text(title.name)
                         } trailing: {
-                            stateDot(installed: launcher.installed.contains(title.id),
+                            stateDot(state: launcher.steamState(title.id),
                                      running: launcher.isRunning("steam:\(title.id)"))
                         }
                     }
@@ -475,7 +481,7 @@ struct Sidebar: View {
                         Text(launcher.customID.isEmpty ? "Other App ID" : "App \(launcher.customID)")
                     } trailing: {
                         if !launcher.customID.isEmpty {
-                            stateDot(installed: launcher.installed.contains(launcher.customID),
+                            stateDot(state: launcher.steamState(launcher.customID),
                                      running: launcher.isRunning("steam:\(launcher.customID)"))
                         }
                     }
@@ -514,11 +520,12 @@ struct Sidebar: View {
                 Button {
                     launcher.run(key: "steam-client", label: "Opening Steam", ["steam"])
                 } label: {
-                    Label("Open Steam", systemImage: "arrow.up.forward.app")
+                    Label("Show Steam", systemImage: "arrow.up.forward.app")
                         .frame(maxWidth: .infinity)
                 }
                 .controlSize(.large)
-                .disabled(launcher.isRunning("steam-client"))
+                .help("Show Windows Steam. The client and its web helper can each have a Dock icon.")
+                .disabled(!launcher.steamReady || launcher.isRunning("steam-client"))
 
                 Button {
                     launcher.run(key: "logs", label: "Opening logs", ["logs"])
@@ -535,14 +542,18 @@ struct Sidebar: View {
     }
 
     @ViewBuilder
-    private func stateDot(installed: Bool, running: Bool) -> some View {
+    private func stateDot(state: SteamState, running: Bool) -> some View {
         if running {
             ProgressView().controlSize(.mini)
+        } else if state.action == .downloads {
+            Image(systemName: state == .paused ? "pause.circle" : "arrow.down.circle")
+                .foregroundStyle(state == .attention ? Theme.warn : Theme.accent)
+                .help(state.rawValue)
         } else {
             Circle()
-                .fill(installed ? Theme.good : Color.white.opacity(0.18))
+                .fill(state == .installed ? Theme.good : Color.white.opacity(0.18))
                 .frame(width: 6, height: 6)
-                .help(installed ? "Installed" : "Not installed")
+                .help(state.rawValue)
         }
     }
 }
@@ -689,7 +700,29 @@ struct SteamDetail<Icon: View>: View {
     @ViewBuilder var icon: Icon
 
     private var key: String { "steam:\(appID)" }
-    private var installed: Bool { launcher.installed.contains(appID) }
+    private var state: SteamState { launcher.steamState(appID) }
+
+    private var stateColor: Color {
+        switch state {
+        case .installed: return Theme.good
+        case .missing: return .secondary
+        case .paused, .attention: return Theme.warn
+        default: return Theme.accent
+        }
+    }
+
+    private var instructions: String? {
+        switch state {
+        case .missing:
+            return appID == "2420110"
+                ? "Requires a Steam copy and 150 GB of free space. Confirm the install in Windows Steam."
+                : "Confirm the download in Windows Steam."
+        case .installed: return nil
+        case .paused: return "Resume the download in Windows Steam."
+        case .attention: return "Check Windows Steam for updates or installation errors."
+        default: return "See progress in Steam Downloads. Play appears when the install finishes."
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -714,16 +747,15 @@ struct SteamDetail<Icon: View>: View {
             Card {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack {
-                        Pill(text: installed ? "Installed" : "Not installed",
-                             color: installed ? Theme.good : Color.secondary)
+                        Pill(text: state.rawValue, color: stateColor)
                         Text("ID \(appID)")
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.tertiary)
                         Spacer()
                         PrimaryAction(launcher: launcher, appID: appID, name: name)
                     }
-                    if !installed {
-                        Text(appID == "2420110" ? "Requires a Windows Steam copy and 150 GB of free space. Install opens Steam for confirmation." : "Confirm the download in Windows Steam. If it’s in progress, check Steam’s Downloads page.")
+                    if let instructions {
+                        Text(instructions)
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -736,7 +768,7 @@ struct SteamDetail<Icon: View>: View {
                 }
             }
 
-            if appID == "3132990", installed {
+            if appID == "3132990", state == .installed {
                 HStack {
                     Label("Choose Benchmark on the title screen.", systemImage: "info.circle")
                     Spacer()
@@ -758,30 +790,33 @@ struct PrimaryAction: View {
 
     var body: some View {
         let key = "steam:\(appID)"
-        let installed = launcher.installed.contains(appID)
-        let busy = launcher.isRunning(key)
+        let action = launcher.steamState(appID).action
+        let busy = launcher.isRunning(key) || (action == .downloads && launcher.isRunning("steam-downloads"))
         Button {
-            if installed {
+            switch action {
+            case .play:
                 let extra = splitArguments(launcher.args(for: key))
                 launcher.run(key: key, label: "Launching \(name)", ["play", appID] + extra)
-            } else {
+            case .install:
                 launcher.run(key: key, label: "Requesting install of \(name)", ["install", appID])
+            case .downloads:
+                launcher.run(key: "steam-downloads", label: "Opening Steam Downloads", ["downloads"], profile: key)
             }
         } label: {
             HStack(spacing: 6) {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else {
-                    Image(systemName: installed ? "play.fill" : "arrow.down.circle")
+                    Image(systemName: action == .play ? "play.fill" : "arrow.down.circle")
                 }
-                Text(busy ? (installed ? "Running" : "Working") : (installed ? "Play" : "Install"))
+                Text(busy ? "Opening…" : action.rawValue)
             }
             .frame(minWidth: 84)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
         .keyboardShortcut(.defaultAction)
-        .disabled(busy || appID.isEmpty)
+        .disabled(busy || appID.isEmpty || !launcher.steamReady)
     }
 }
 

@@ -17,6 +17,26 @@ cp westwind "$work/"
 swiftc tune.swift -o "$work/tune"
 swiftc metrics.swift -o "$work/metrics"
 cli="$work/westwind"
+cat > "$work/main.swift" <<'SWIFT'
+let fixtures: [(String?, SteamState, SteamState.Action)] = [
+    (nil, .missing, .install), ("1", .missing, .install),
+    ("4", .installed, .play), ("20", .installed, .play),
+    ("6", .attention, .downloads), ("132", .attention, .downloads),
+    ("10", .queued, .downloads), ("1026", .installing, .downloads),
+    ("1048578", .installing, .downloads), ("1030", .updating, .downloads),
+    ("1538", .paused, .downloads), ("131076", .verifying, .downloads),
+    ("-4", .attention, .downloads), ("4broken", .attention, .downloads)
+]
+for (flags, state, action) in fixtures {
+    let text = flags.map { "\"AppState\"\r\n{\r\n\t\"StateFlags\"\t\t\"\($0)\"\r\n}\r\n" }
+    let result = SteamState(manifest: text)
+    precondition(result == state && result.action == action, "Bad Steam state for \(flags ?? "absent")")
+}
+precondition(SteamState(manifest: "\"name\" \"StateFlags 4\"") == .attention)
+print("Steam state tests passed.")
+SWIFT
+swiftc SteamState.swift "$work/main.swift" -o "$work/test-state"
+"$work/test-state"
 cat > "$bin/wine" <<'SH'
 #!/bin/zsh -f
 set -eu
@@ -43,6 +63,18 @@ case "$1" in
             shift
         done ;;
     steam.exe)
+        if [[ -n "${COLD_START:-}" ]]; then
+            # Hold the fake client open until the test releases it. A synchronous
+            # launcher would block here and fail at the fixture deadline.
+            for (( n=0; n<80; n++ )); do
+                if [[ -e "$TMPDIR/release" ]]; then
+                    print 'still running' > "$TMPDIR/ack"
+                    exit 0
+                fi
+                sleep 0.1
+            done
+            exit 15
+        fi
         if [[ -n "${UPDATING:-}" ]]; then
             if [[ "$UPDATING" == success ]]; then print 'Update complete, launching Steam...'; fi
             exit 42
@@ -69,6 +101,8 @@ for id in 0 -1 '3;echo' 4294967296 3132990x '1 2' ''; do reject play "$id"; done
 reject run "$HOME/no.exe"
 reject run "$steam"
 reject install 3132990 extra
+reject downloads extra
+reject steam extra
 reject benchmark 900
 [[ ! -e "$CAPTURE" ]]
 WESTWIND_RENDERER=lab reject run "$HOME/My App/Play.EXE"
@@ -77,7 +111,17 @@ ln -s test "$base/Engines/current"
 touch "$base/Engines/test/optimized/x86_64-windows/d3d12core.dll"
 WESTWIND_RENDERER=lab CHECK_LAB=1 "$cli" run "$HOME/My App/Play.EXE"
 WESTWIND_RENDERER=dxmt DXMT_RUNTIME_DIR=bogus "$cli" run "$HOME/My App/Play.EXE"
-"$cli" install 3132990
+"$cli" steam
+diff -u <(print -rl -- "$steam" steam.exe steam://open/main) "$CAPTURE"
+"$cli" downloads
+diff -u <(print -rl -- "$steam" steam.exe steam://open/downloads) "$CAPTURE"
+COLD_START=1 "$cli" install 3132990
+touch "$work/release"
+for (( n=0; n<30; n++ )); do
+    [[ -f "$work/ack" ]] && break
+    sleep 0.1
+done
+grep -q 'still running' "$work/ack"
 diff -u <(print -rl -- "$steam" steam.exe steam://install/3132990) "$CAPTURE"
 "$cli" play 2420110 -dx12 'value with spaces' '$(false)'
 diff -u <(print -rl -- "$steam" steam.exe -applaunch 2420110 -dx12 'value with spaces' '$(false)') "$CAPTURE"
@@ -85,6 +129,17 @@ diff -u <(print -rl -- "$steam" steam.exe -applaunch 2420110 -dx12 'value with s
 diff -u <(print -rl -- "$HOME/My App" "$HOME/My App/Play.EXE" 'arg one') "$CAPTURE"
 UPDATING=success "$cli" steam
 UPDATING=failed reject steam
+grep -q 'Wine exited with code 42' "$work/output"
+UPDATING=failed reject install 2420110
+UPDATING=failed reject downloads
+UPDATING=failed reject play 2420110
+"$cli" doctor > "$work/doctor"
+grep -q 'Found steam.exe' "$work/doctor"
+grep -q 'Optional test missing: Benchmark-Win64-Shipping.exe' "$work/doctor"
+mv "$steam/steam.exe" "$steam/steam.bak"
+reject doctor
+reject install 2420110
+mv "$steam/steam.bak" "$steam/steam.exe"
 "$cli" gravity 720
 grep -q '10.0 fps' "$base/Logs/gravity.txt"
 "$cli" benchmark 1080
