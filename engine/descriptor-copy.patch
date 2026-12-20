@@ -1,0 +1,41 @@
+diff --git a/src/d3d12/d3d12_descriptor_heap.cpp b/src/d3d12/d3d12_descriptor_heap.cpp
+index 5c5f00e..4d4782b 100644
+--- a/src/d3d12/d3d12_descriptor_heap.cpp
++++ b/src/d3d12/d3d12_descriptor_heap.cpp
+@@ -547,9 +547,18 @@ public:
+     if (!Holds(From, CopyCount) || !pHeapTo->Holds(DescriptorTo, CopyCount))
+       return;
+-    memcpy(&pHeapTo->descriptors_[DescriptorTo], &descriptors_[From], CopyCount * sizeof(descriptors_[0]));
+-    memcpy(
+-        &pHeapTo->mapped_argument_buffer_[DescriptorTo], &mapped_argument_buffer_[From],
+-        CopyCount * sizeof(mapped_argument_buffer_[0])
+-    );
++    // A single view has two small fixed-size records. Let the compiler inline both copies.
++    if (CopyCount == 1) {
++      memcpy(&pHeapTo->descriptors_[DescriptorTo], &descriptors_[From], sizeof(descriptors_[0]));
++      memcpy(
++          &pHeapTo->mapped_argument_buffer_[DescriptorTo], &mapped_argument_buffer_[From],
++          sizeof(mapped_argument_buffer_[0])
++      );
++    } else {
++      memcpy(&pHeapTo->descriptors_[DescriptorTo], &descriptors_[From], CopyCount * sizeof(descriptors_[0]));
++      memcpy(
++          &pHeapTo->mapped_argument_buffer_[DescriptorTo], &mapped_argument_buffer_[From],
++          CopyCount * sizeof(mapped_argument_buffer_[0])
++      );
++    }
+     if (auto &to = pHeapTo->checked_addresses_; !to.empty())
+       for (unsigned i = 0; i < CopyCount; i++)
+@@ -845,4 +854,12 @@ CopyRuns(
+     const UINT *SrcRangeSizes
+ ) {
++  // CopyDescriptorsSimple and one-range copies need no range traversal.
++  if (DstRangeCount == 1 && SrcRangeCount == 1) {
++    auto [dst_heap, dst_first] = Heap::Find(pDevice, DstRangeStarts[0]);
++    auto [src_heap, src_first] = Heap::Find(pDevice, SrcRangeStarts[0]);
++    UINT count = std::min(DstRangeSizes ? DstRangeSizes[0] : 1u, SrcRangeSizes ? SrcRangeSizes[0] : 1u);
++    src_heap->CopyTo(src_first, dst_heap, dst_first, count);
++    return;
++  }
+   UINT dst_range = 0, dst_done = 0, src_range = 0, src_done = 0;
+   while (dst_range < DstRangeCount && src_range < SrcRangeCount) {

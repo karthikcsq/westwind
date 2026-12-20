@@ -21,6 +21,9 @@ enum Paths {
     static let latestResult = support.appendingPathComponent("Logs/latest.txt")
 
     static let logs = support.appendingPathComponent("Logs", isDirectory: true)
+    static var hasLab: Bool {
+        FileManager.default.fileExists(atPath: support.appendingPathComponent("Engines/current/optimized/x86_64-windows/d3d12core.dll").path)
+    }
     static let artwork = NSCache<NSString, NSImage>()
 
     static func hero(_ id: String) -> NSImage? {
@@ -136,10 +139,11 @@ final class Launcher: ObservableObject {
 
     init() {
         let d = UserDefaults.standard
-        renderer = d.string(forKey: "renderer") == "dxmt" ? "dxmt" : "d3dmetal"
+        let saved = d.string(forKey: "renderer") ?? "d3dmetal"
+        renderer = saved == "lab" ? (Paths.hasLab ? "lab" : "dxmt") : (saved == "dxmt" ? "dxmt" : "d3dmetal")
         cachedTitles = Set(d.stringArray(forKey: "cachedTitles") ?? [])
         rendererOverrides = (d.dictionary(forKey: "rendererOverrides") as? [String: String] ?? [:])
-            .filter { $0.value == "dxmt" || $0.value == "d3dmetal" }
+            .filter { $0.value == "dxmt" || $0.value == "d3dmetal" || ($0.value == "lab" && Paths.hasLab) }
         launchArgs = d.dictionary(forKey: "launchArgs") as? [String: String] ?? ["steam:3132990": "-dx12 -windowed -ResX=1440 -ResY=900 -nosound -NoVSync"]
         customID = d.string(forKey: "customID") ?? ""
         localExe = d.string(forKey: "localExe") ?? ""
@@ -503,6 +507,7 @@ struct Sidebar: View {
                 Picker("Renderer", selection: $launcher.renderer) {
                     Text("D3DMetal 4").tag("d3dmetal")
                     Text("Mullion").tag("dxmt")
+                    if Paths.hasLab { Text("Mullion Lab").tag("lab") }
                 }
                 .help("D3DMetal for evaluation or Mullion for open-source Direct3D translation. Exit Steam before switching.")
                 .disabled(launcher.isRunning("benchmark") || launcher.isRunning("probe"))
@@ -642,6 +647,7 @@ struct ArgumentsField: View {
             )) {
                 Text("Follow sidebar").tag("")
                 Text("Mullion").tag("dxmt")
+                if Paths.hasLab { Text("Mullion Lab").tag("lab") }
                 Text("D3DMetal 4 (evaluation)").tag("d3dmetal")
             }
             .pickerStyle(.menu)
@@ -942,7 +948,7 @@ struct BenchmarkDetail: View {
                         .disabled(!launcher.benchmarkReady || busy || launcher.isRunning("probe"))
                     }
                     HStack {
-                        Text("UE5 on both renderers, about 5 min").font(.callout)
+                        Text("D3DMetal vs stock Mullion, ~5 min").font(.callout)
                         Spacer()
                         Button(launcher.running["benchmark"]?.hasPrefix("Comparing") == true ? "Comparing…" : "Compare") {
                             launcher.run(key: "benchmark", label: "Comparing renderers",
@@ -1054,7 +1060,7 @@ struct StatusBar: View {
                     .truncationMode(.tail)
                     .textSelection(.enabled)
             } else {
-                Text(launcher.scriptReady ? (launcher.renderer == "dxmt" ? "Wine 12 RC1    /    Mullion" : "Wine 12 RC1    /    D3DMetal 4 beta 4 for evaluation") : "Launcher script missing from app bundle")
+                Text(launcher.scriptReady ? (launcher.renderer == "lab" ? "Mullion Lab    /    Experimental DX12" : launcher.renderer == "dxmt" ? "Wine 12 RC1    /    Mullion" : "Wine 12 RC1    /    D3DMetal 4 beta 4 for evaluation") : "Launcher script missing from app bundle")
                     .foregroundStyle(launcher.scriptReady ? Color.secondary : Theme.bad)
             }
             Spacer()

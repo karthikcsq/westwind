@@ -1,0 +1,29 @@
+/*
+ * Copyright 2026 Feifan He for CodeWeavers
+ *
+ * This library is free software; you can redistribute it and/or
+ * modify it under the terms of the GNU Lesser General Public
+ * License as published by the Free Software Foundation; either
+ * version 2.1 of the License, or (at your option) any later version.
+ *
+ * This library is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
+ * Lesser General Public License for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public
+ * License along with this library; if not, write to the Free Software
+ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
+ */
+
+Westwind's descriptor-copy.patch changes the above Mullion source file,
+src/d3d12/d3d12_descriptor_heap.cpp, on 2026-12-20. It specializes
+single-range traversal and fixed-size descriptor copies. This patch is
+licensed under LGPL-2.1-or-later. See COPYING.LESSER in this directory.
+
+Upstream source and build inputs:
+https://github.com/aaf2tbz/mullion/tree/aaa41972c174813945813c72a7f56af0abf2d8fb
+https://github.com/metalsharp/MetalSharp-Wine/tree/v17.0
+
+Westwind's new benchmark and scripts are covered by the root MIT license.
+No runtime binaries are distributed here.

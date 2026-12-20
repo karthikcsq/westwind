@@ -21,7 +21,19 @@ case "$action" in
     doctor|steam|play|install|run|tune|tuned|compare|benchmark|gravity|probe) ;;
     *) usage ;;
 esac
-case "$GRAPHICS_BACKEND" in d3dmetal|dxmt) ;; *) fail 'Choose d3dmetal or dxmt.' ;; esac
+unset DXMT_RUNTIME_DIR
+case "$GRAPHICS_BACKEND" in
+    d3dmetal|dxmt) ;;
+    lab)
+        export GRAPHICS_BACKEND=dxmt
+        # Compare always uses stock Mullion. Tune always uses D3DMetal.
+        if [[ "$action" != compare && "$action" != tune && "$action" != tuned ]]; then
+            lab="$base/Engines/current/optimized"
+            [[ -f "$lab/x86_64-windows/d3d12core.dll" ]] || fail 'Mullion Lab is missing. Run engine/build.sh or select Mullion.'
+            export DXMT_RUNTIME_DIR="${lab:A}"
+        fi ;;
+    *) fail 'Choose d3dmetal, dxmt or lab.' ;;
+esac
 [[ "$(uname -m)" == arm64 ]] || fail 'Run Westwind on Apple silicon outside Rosetta.'
 (( ${$(sw_vers -productVersion)%%.*} >= 27 )) || fail 'This build requires macOS 27 or newer.'
 arch -x86_64 /usr/bin/true || fail 'Rosetta is missing. Install it with softwareupdate --install-rosetta.'
@@ -32,7 +44,7 @@ log="$logs/$stamp-$action.log"
 run_wine() {
     local rc=0
     # Record the action, not the user's launch arguments.
-    print -r -- "Westwind $action  requested renderer=$GRAPHICS_BACKEND" >> "$log"
+    print -r -- "Westwind $action  requested renderer=$GRAPHICS_BACKEND ${DXMT_RUNTIME_DIR:+(Mullion Lab)}" >> "$log"
     "$wine" "$@" >> "$log" 2>&1 || rc=$?
     print -r -- "Wine process exit=$rc" >> "$log"
     if (( rc != 0 )); then
@@ -57,7 +69,7 @@ case "$action" in
     doctor)
         "$wine" --version
         sysctl -n machdep.cpu.brand_string
-        print -r -- "Renderer: $GRAPHICS_BACKEND   Prefix: $WINEPREFIX"
+        print -r -- "Renderer: $GRAPHICS_BACKEND ${DXMT_RUNTIME_DIR:+(Mullion Lab)}   Prefix: $WINEPREFIX"
         df -h "$base" | tail -1
         for f in "$steam/steam.exe" "$ue/Benchmark/Binaries/Win64/Benchmark-Win64-Shipping.exe" "$base/Benchmarks/probe.exe" "$WINEPREFIX/drive_c/Program Files/GravityMark/bin/GravityMark.exe"; do
             [[ -f "$f" ]] || fail "Missing ${f:t}. Run setup.sh."
@@ -175,7 +187,8 @@ case "$action" in
         log="$dest/wine.log"
         renderer=D3DMetal
         if [[ "$GRAPHICS_BACKEND" == dxmt ]]; then renderer=Mullion; fi
-        { print -r -- "$GRAPHICS_BACKEND ${width}x$height"; pmset -g batt; } > "$dest/settings.txt"
+        if [[ -n "${DXMT_RUNTIME_DIR:-}" ]]; then renderer="Mullion Lab"; fi
+        { print -r -- "$renderer ${width}x$height"; pmset -g batt; } > "$dest/settings.txt"
         if [[ "$action" == gravity ]]; then
             cd "$WINEPREFIX/drive_c/Program Files/GravityMark/bin" || fail 'Run setup.sh to install GravityMark.'
             run_wine GravityMark.exe -d3d12 -width "$width" -height "$height" -fullscreen 0 -vsync 0 -temporal 1 -raytracing 0 -fps 1 -info 1 -nosensors 1 -benchmark 1 -count 1 -close 1 -status 1 -asteroids 200k -lod 0 -image "C:/gm-$stamp.png" -times "C:/gm-$stamp.txt"

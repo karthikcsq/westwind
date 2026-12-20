@@ -4,6 +4,10 @@ Measure how well Windows games render on your Apple silicon Mac. Westwind launch
 
 **Experimental.** Tested on an M5 Pro with macOS 27. The Black Myth: Wukong benchmark completed through Windows Steam. Horizon Forbidden West remains untested. See [measurements and limits](results.md).
 
+## Experimental D3D12 engine
+
+[Mullion Lab](engine/README.md) builds a modified Direct3D 12 core locally. It specializes descriptor copies. It is optional and keeps the stock Wine bundle intact. Run `./engine/build.sh` after setup, then reopen Westwind to see **Mullion Lab**. Select **Mullion** to go back. Exit Windows Steam completely before switching. **Compare** still tests stock Mullion against D3DMetal.
+
 ## Compare renderers
 
 After [setup](#install-or-rebuild), open **DX12 benchmarks**, choose 720p or 1080p and click **Compare**. Leave both windows running until they close. Allow about five minutes. D3DMetal runs first, then Mullion. Each must pass a GPU readback check and finish the UE5 scene at the requested resolution. Westwind reports effective FPS, 1% lows and the 99th percentile frame time. A higher average can still come with more stutter.
@@ -98,6 +102,6 @@ The shell test uses a fake Wine process in private scratch. The metrics tests us
 
 ## License and contributions
 
-[MIT](LICENSE) covers Westwind’s original source. The launcher starts Wine as a separate process. Setup downloads third-party packages directly from their hosts. [MetalSharp Wine and its included components](https://github.com/metalsharp/MetalSharp-Wine/blob/v17.0/docs/LICENSES.md) retain their licenses. The runtime download includes proprietary Apple components and a Steam installer. Review the terms above before setup. Choosing Mullion changes the active renderer, not the contents of the download.
+[MIT](LICENSE) covers Westwind’s original source. The [Mullion patch](engine/NOTICE) is LGPL-2.1-or-later. The launcher starts Wine as a separate process. Setup downloads third-party packages directly from their hosts. [MetalSharp Wine and its included components](https://github.com/metalsharp/MetalSharp-Wine/blob/v17.0/docs/LICENSES.md) retain their licenses. The runtime download includes proprietary Apple components and a Steam installer. Review the terms above before setup. Choosing Mullion changes the active renderer, not the contents of the download.
 
 For performance reports, include the chip, memory, OS and runtime versions, power source, resolution and exact settings. Include failed runs. Share only redacted measurements. Keep Steam data, full logs, game files and runtime binaries private.

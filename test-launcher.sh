@@ -21,6 +21,11 @@ cat > "$bin/wine" <<'SH'
 #!/bin/zsh -f
 set -eu
 [[ "$WINEPREFIX" == "$HOME/Library/Application Support/Westwind/Prefix" && ( "$GRAPHICS_BACKEND" == d3dmetal || "$GRAPHICS_BACKEND" == dxmt ) ]]
+if [[ -n "${CHECK_LAB:-}" ]]; then
+    [[ "$GRAPHICS_BACKEND" == dxmt && "$DXMT_RUNTIME_DIR" == "$HOME/Library/Application Support/Westwind/Engines/test/optimized" ]]
+else
+    [[ -z "${DXMT_RUNTIME_DIR:-}" ]]
+fi
 print -rl -- "$PWD" "$@" > "$CAPTURE"
 case "$1" in
     *probe.exe)
@@ -66,6 +71,12 @@ reject run "$steam"
 reject install 3132990 extra
 reject benchmark 900
 [[ ! -e "$CAPTURE" ]]
+WESTWIND_RENDERER=lab reject run "$HOME/My App/Play.EXE"
+mkdir -p "$base/Engines/test/optimized/x86_64-windows"
+ln -s test "$base/Engines/current"
+touch "$base/Engines/test/optimized/x86_64-windows/d3d12core.dll"
+WESTWIND_RENDERER=lab CHECK_LAB=1 "$cli" run "$HOME/My App/Play.EXE"
+WESTWIND_RENDERER=dxmt DXMT_RUNTIME_DIR=bogus "$cli" run "$HOME/My App/Play.EXE"
 "$cli" install 3132990
 diff -u <(print -rl -- "$steam" steam.exe steam://install/3132990) "$CAPTURE"
 "$cli" play 2420110 -dx12 'value with spaces' '$(false)'
@@ -80,7 +91,7 @@ grep -q '10.0 fps' "$base/Logs/gravity.txt"
 grep -q '1920x1080' "$base/Logs/latest.txt"
 grep -q -- '-ForceRes' "$CAPTURE"
 grep -q -- '-d3d12' "$CAPTURE"
-"$cli" compare 1080
+WESTWIND_RENDERER=lab "$cli" compare 1080
 grep -q 'D3DMetal 25% faster' "$base/Logs/latest.txt"
 grep -q 'p99 25.0 ms' "$base/Logs/latest.txt"
 grep -q '<polyline' "$base/Logs/comparison.svg"
