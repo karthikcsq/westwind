@@ -1,0 +1,81 @@
+# Westwind
+
+Measure how well Windows games render on your Apple silicon Mac. Westwind launches Windows Steam and local EXEs through MetalSharp Wine. The built-in tests check rendered pixels and compare two DirectX 12 renderers at the same resolution.
+
+**Experimental.** Tested on an M5 Pro with macOS 27. The Black Myth: Wukong benchmark completed through Windows Steam. Horizon Forbidden West remains untested. See [measurements and limits](results.md).
+
+## Compare renderers
+
+After [setup](#install-or-rebuild), open **DX12 benchmarks**, choose 720p or 1080p and click **Compare**. Leave both windows running until they close. Allow about five minutes. D3DMetal runs first, then Mullion. Each must pass a GPU readback check and finish the UE5 scene at the requested resolution. Westwind reports effective FPS, 1% lows and the 99th percentile frame time. A higher average can still come with more stutter.
+
+Use **Show chart in Finder** for a shareable SVG of frames completed each second. It excludes usernames, paths and Steam data. The comparison preserves both CSVs under **Logs** and leaves your renderer selection alone. Repeat on the same power source with other games closed. Caches and run order can affect small differences. The 5% threshold is a display convention, not a statistical test. Check your game separately before depending on a result.
+
+## Play
+
+Open `~/Applications/Westwind.app`. After installing the free [Black Myth benchmark](https://store.steampowered.com/app/3132990/) in Windows Steam, choose **Black Myth: Wukong** and **Play**, press a key at the title screen, then choose **Benchmark** and confirm. Shader compilation can take a minute. Use the standard launch mode. The saved run on the test machine is a local screenshot.
+
+After you own [Horizon Forbidden West Complete Edition](https://store.steampowered.com/app/2420110/), choose it and click **Install**. Confirm the download inside Windows Steam. Steam lists 150 GB of SSD space. **Play** appears once the default library reports a complete installation. Start at a low preset with frame generation off and check motion and audio in gameplay before raising settings. Westwind has no checkout flow.
+
+**Other App ID** accepts numeric IDs. **Windows Program** starts a trusted EXE from its own directory. Arguments are saved per title and passed without shell expansion. Quote values containing spaces and use single quotes around Windows paths. Never put credentials in launch arguments. Choose **Logs** for results, timing files and startup errors.
+
+**DX12 benchmarks** runs UE5 or GravityMark locally, without Steam. Keep the benchmark running through its results screen. A forced 1080p window can extend past the visible desktop on a scaled display. UE5 exits automatically. Use 720p if you want the whole window visible. **Check DX12 rendering** verifies the colors of all 4,096 pixels drawn by a Windows program.
+
+## Install or rebuild
+
+Requires an Apple silicon Mac with macOS 27, Rosetta and Apple Command Line Tools. If needed, install the tools with `xcode-select --install` and Rosetta with `softwareupdate --install-rosetta`.
+
+```zsh
+git clone https://github.com/karthikcsq/westwind.git
+cd westwind
+./setup.sh
+open "$HOME/Applications/Westwind.app"
+```
+
+Setup verifies pinned downloads, creates a separate Windows drive, installs Valve's Steam bootstrapper and the local benchmarks, builds the pixel test with LLVM-MinGW and signs the launcher locally. Run it again to restore missing components. For UI or CLI changes only, quit Westwind and run `./build.sh`. Windows Steam downloads updates at first launch. Sign in directly there. Black Myth is an optional separate download through Steam.
+
+Everything except app preferences and the application bundle lives under `~/Library/Application Support/Westwind`. The Wine prefix contains games, saves and Steam account data. Back it up before removing it. Wine can access Mac files through its Z: drive. Use trusted programs. The macOS Steam library is separate.
+
+## Graphics
+
+The tested default is Apple's D3DMetal 4 beta 4 for game evaluation. [Apple's license](https://github.com/Sikarugir-App/Sikarugir/blob/main/D3DMetal/4.0/License.pdf) limits use to developing, testing or evaluating games on Apple hardware. The installed license is in the runtime under `Contents/share/metalsharp/runtime/d3dmetal-gptk4-beta4/License.rtf`. Choose **Mullion** for the alternative open-source Metal translation path. **Exit Windows Steam completely before changing renderers**, then reopen it through Westwind. An already running Steam process keeps its original settings.
+
+Westwind uses [MetalSharp Wine 17.0 for x86-64](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v17.0) with Rosetta and MSync. See [renderer options](https://github.com/metalsharp/MetalSharp-Wine/blob/main/docs/USAGE.md) and [Steam integration](https://github.com/metalsharp/MetalSharp-Wine/blob/main/docs/stores/steam.md). The bundled [Steam installer](https://store.steampowered.com/about/) matched Valve's download byte for byte. Other dependencies are [UE5 Benchmark](https://ue5benchmark.musicgen.net/), [GravityMark](https://gravitymark.tellusim.com/) and [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215). No third-party binaries are committed here.
+
+## Terminal
+
+```zsh
+ww="$HOME/Applications/Westwind.app/Contents/Resources/westwind"
+"$ww" doctor
+"$ww" steam
+"$ww" install 3132990
+"$ww" play 3132990 -dx12 -windowed -ResX=1440 -ResY=900 -nosound -NoVSync
+"$ww" compare 1080
+"$ww" benchmark 720
+"$ww" gravity 720
+"$ww" probe
+WESTWIND_RENDERER=dxmt "$ww" probe
+"$ww" logs
+```
+
+The CLI defaults to D3DMetal independently of the GUI preference. Steam commands request a launch or install. Check Steam for the outcome. To open a local program, use `"$ww" run "/path/to/game.exe" -windowed`.
+
+## Validation
+
+```zsh
+for script in westwind build.sh setup.sh test-launcher.sh; do zsh -n "$script" || exit 1; done
+bash -n test-metrics.sh
+plutil -lint Info.plist
+swiftc -parse-as-library -typecheck Westwind.swift
+./test-launcher.sh
+./test-metrics.sh
+codesign --verify --strict --deep "$HOME/Applications/Westwind.app"
+```
+
+The shell test uses a fake Wine process in private scratch. The metrics tests use synthetic frame data. Use the installed app for the hardware checks.
+
+
+## License and contributions
+
+[MIT](LICENSE) covers Westwind’s original source. The launcher starts Wine as a separate process. Setup downloads third-party packages directly from their hosts. [MetalSharp Wine and its included components](https://github.com/metalsharp/MetalSharp-Wine/blob/v17.0/docs/LICENSES.md) retain their licenses. The runtime download includes proprietary Apple components and a Steam installer. Review the terms above before setup. Choosing Mullion changes the active renderer, not the contents of the download.
+
+For performance reports, include the chip, memory, OS and runtime versions, power source, resolution and exact settings. Include failed runs. Share only redacted measurements. Keep Steam data, full logs, game files and runtime binaries private.

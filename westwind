@@ -1,0 +1,154 @@
+#!/bin/zsh -f
+# Finder and Terminal share exactly one private Wine prefix.
+set -eu
+umask 077
+export PATH=/usr/bin:/bin:/usr/sbin:/sbin
+here=${0:A:h}
+base="$HOME/Library/Application Support/Westwind"
+export WINEPREFIX="$base/Prefix" WINEMSYNC=1 WINEDEBUG=-all WINEDLLOVERRIDES="winemenubuilder.exe="
+export GRAPHICS_BACKEND=${WESTWIND_RENDERER:-d3dmetal}
+bin="$base/Runtime/MetalSharp-Wine-x86_64.app/Contents/MacOS"
+wine="$bin/wine"
+steam="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
+ue="$base/Benchmarks/UE5Benchmark-Windows"
+logs="$base/Logs"
+fail() { print -ru2 -- "$*"; exit 1; }
+usage() { fail 'Usage: westwind doctor | steam | play ID [args...] | install ID | run FILE.exe [args...] | compare [720|1080] | benchmark [720|1080] | gravity [720|1080] | probe | logs'; }
+action=${1:-help}
+(( $# )) && shift
+case "$action" in
+    logs) mkdir -p "$logs"; exec open "$logs" ;;
+    doctor|steam|play|install|run|compare|benchmark|gravity|probe) ;;
+    *) usage ;;
+esac
+case "$GRAPHICS_BACKEND" in d3dmetal|dxmt) ;; *) fail 'Choose d3dmetal or dxmt.' ;; esac
+[[ "$(uname -m)" == arm64 ]] || fail 'Run Westwind on Apple silicon outside Rosetta.'
+(( ${$(sw_vers -productVersion)%%.*} >= 27 )) || fail 'This build requires macOS 27 or newer.'
+arch -x86_64 /usr/bin/true || fail 'Rosetta is missing. Install it with softwareupdate --install-rosetta.'
+[[ -x "$wine" && -f "$WINEPREFIX/system.reg" ]] || fail 'Wine setup is incomplete. Run setup.sh.'
+mkdir -p "$logs"
+stamp="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+log="$logs/$stamp-$action.log"
+run_wine() {
+    local rc=0
+    # Record the action, not the user's launch arguments.
+    print -r -- "Westwind $action  requested renderer=$GRAPHICS_BACKEND" >> "$log"
+    "$wine" "$@" >> "$log" 2>&1 || rc=$?
+    print -r -- "Wine process exit=$rc" >> "$log"
+    if (( rc != 0 )); then
+        if [[ "$1" == steam.exe && "$rc" == 42 ]] && grep -q 'Update complete, launching Steam' "$log"; then return 0; fi
+        fail "Wine exited with code $rc. See ${log:t} in Logs."
+    fi
+}
+run_scene() {
+    cd "$ue" || fail 'UE5 Benchmark is missing. Run setup.sh.'
+    [[ -x "$here/metrics" ]] || fail 'Use the launcher installed by build.sh.'
+    # Keep previous files out of this run. A failed run must never report an old score.
+    for f in BenchmarkResults.txt BenchmarkResultsPerFrame.csv; do
+        [[ ! -e "$f" ]] || mv "$f" "$dest/previous-$f"
+    done
+    run_wine Benchmark/Binaries/Win64/Benchmark-Win64-Shipping.exe -d3d12 -windowed -ForceRes "-ResX=$width" "-ResY=$height" -NoVSync -nosound -unattended
+    [[ -s BenchmarkResults.txt && -s BenchmarkResultsPerFrame.csv ]] || fail 'No complete results. Let the benchmark reach its results screen.'
+    mv BenchmarkResults.txt BenchmarkResultsPerFrame.csv "$dest/"
+    "$here/metrics" "$dest/BenchmarkResults.txt" "$dest/BenchmarkResultsPerFrame.csv" "${width}x$height" > "$dest/metrics.txt"
+    cat "$dest/metrics.txt"
+}
+case "$action" in
+    doctor)
+        "$wine" --version
+        sysctl -n machdep.cpu.brand_string
+        print -r -- "Renderer: $GRAPHICS_BACKEND   Prefix: $WINEPREFIX"
+        df -h "$base" | tail -1
+        for f in "$steam/steam.exe" "$ue/Benchmark/Binaries/Win64/Benchmark-Win64-Shipping.exe" "$base/Benchmarks/probe.exe" "$WINEPREFIX/drive_c/Program Files/GravityMark/bin/GravityMark.exe"; do
+            [[ -f "$f" ]] || fail "Missing ${f:t}. Run setup.sh."
+            print -r -- "Found ${f:t}"
+        done ;;
+    steam|play|install)
+        [[ -f "$steam/steam.exe" ]] || fail 'Windows Steam is missing. Run setup.sh.'
+        cd "$steam"
+        if [[ "$action" == steam ]]; then
+            (( $# == 0 )) || usage
+            run_wine steam.exe
+        else
+            id=${1:-}
+            [[ "$id" == [1-9]* && "$id" == <-> && ${#id} -le 10 ]] && (( id <= 4294967295 )) || fail 'Enter a valid numeric Steam App ID.'
+            shift
+            print -r -- "Steam App ID $id" >> "$log"
+            if [[ "$action" == install ]]; then
+                (( $# == 0 )) || usage
+                run_wine steam.exe "steam://install/$id"
+            else
+                run_wine steam.exe -applaunch "$id" "$@"
+            fi
+        fi ;;
+    run|probe)
+        if [[ "$action" == probe ]]; then
+            file="$base/Benchmarks/probe.exe"
+        else
+            (( $# )) || usage
+            file=${1:a}
+            shift
+        fi
+        [[ -f "$file" && "${file:e:l}" == exe ]] || fail 'Choose an existing Windows .exe file.'
+        cd "${file:h}"
+        run_wine "$file" "$@"
+        if [[ "$action" == probe ]]; then
+            cat "$log"
+            grep -q '^PASS d3d12 hardware render' "$log" || fail 'Pixel test did not pass.'
+        fi ;;
+    compare|benchmark|gravity)
+        (( $# <= 1 )) || usage
+        height=${1:-720}
+        case "$height" in 720) width=1280 ;; 1080) width=1920 ;; *) usage ;; esac
+        zmodload zsh/system
+        touch "$logs/.benchmark.lock"
+        zsystem flock -t 0 -f lockfd "$logs/.benchmark.lock" 2>/dev/null || fail 'Another benchmark is running.'
+        if [[ "$action" == compare ]]; then
+            # Keep the lock across both runs. Each backend gets independent evidence.
+            pair="$logs/$stamp-compare-${height}p"
+            mkdir "$pair"
+            for backend in d3dmetal dxmt; do
+                export GRAPHICS_BACKEND="$backend"
+                dest="$pair/$backend"
+                mkdir "$dest"
+                log="$dest/wine.log"
+                { print -r -- "$backend ${width}x$height"; pmset -g batt; } > "$dest/settings.txt"
+                cd "$base/Benchmarks"
+                run_wine "$PWD/probe.exe"
+                grep -q '^PASS d3d12 hardware render' "$log" || fail "Pixel test failed on $backend."
+                run_scene
+            done
+            "$here/metrics" --compare "$pair" "${width}x$height" > "$pair/report.txt"
+            cp "$pair/comparison.svg" "$pair/latest.svg"
+            mv "$pair/latest.svg" "$logs/comparison.svg"
+            cat "$pair/report.txt"
+            cp "$pair/report.txt" "$pair/latest.txt"
+            mv "$pair/latest.txt" "$logs/latest.txt"
+            exit 0
+        fi
+        dest="$logs/$stamp-$action-${height}p"
+        mkdir "$dest"
+        log="$dest/wine.log"
+        renderer=D3DMetal
+        if [[ "$GRAPHICS_BACKEND" == dxmt ]]; then renderer=Mullion; fi
+        { print -r -- "$GRAPHICS_BACKEND ${width}x$height"; pmset -g batt; } > "$dest/settings.txt"
+        if [[ "$action" == gravity ]]; then
+            cd "$WINEPREFIX/drive_c/Program Files/GravityMark/bin" || fail 'Run setup.sh to install GravityMark.'
+            run_wine GravityMark.exe -d3d12 -width "$width" -height "$height" -fullscreen 0 -vsync 0 -temporal 1 -raytracing 0 -fps 1 -info 1 -nosensors 1 -benchmark 1 -count 1 -close 1 -status 1 -asteroids 200k -lod 0 -image "C:/gm-$stamp.png" -times "C:/gm-$stamp.txt"
+            grep -q "Creating ${width}x$height Direct3D12 Window" "$log" || fail 'GravityMark did not confirm Direct3D 12.'
+            grep -q 'Benchmark Finished' "$log" || fail 'GravityMark did not finish.'
+            [[ -s "$WINEPREFIX/drive_c/gm-$stamp.png" && -s "$WINEPREFIX/drive_c/gm-$stamp.txt" ]] || fail 'GravityMark did not save its score and timing data.'
+            mv "$WINEPREFIX/drive_c/gm-$stamp.png" "$dest/score.png"
+            mv "$WINEPREFIX/drive_c/gm-$stamp.txt" "$dest/times.txt"
+            awk -v res="${width}x$height" 'NR>1 { n++; t+=$3 }
+                END { if (!n || t<=0) exit 1; printf "D3D12 %s | %.1f fps | %d frames in %.2f s\n",res,n/t,n,t }' "$dest/times.txt" > "$dest/metrics.txt"
+            cat "$dest/metrics.txt"
+            print -r -- "$renderer  $(head -1 "$dest/metrics.txt")" > "$dest/latest.txt"
+            mv "$dest/latest.txt" "$logs/gravity.txt"
+            print -r -- "$dest"
+        else
+            run_scene
+            print -r -- "$renderer  $(head -1 "$dest/metrics.txt")" > "$dest/latest.txt"
+            mv "$dest/latest.txt" "$logs/latest.txt"
+        fi ;;
+esac

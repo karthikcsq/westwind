@@ -1,0 +1,46 @@
+# Westwind test report
+
+December 19, 2026 Pacific time. Apple M5 Pro, 20 GPU cores, 24 GiB unified memory, macOS 27.0.1 (26A434), Metal 4, battery power. All finished scenes used the same Wine prefix with Rosetta, MetalSharp Wine 17.0 (Wine 12.0-rc1) and MSync. D3DMetal 4 beta 4 was used unless specified.
+
+**Horizon Forbidden West remains untested.** Steam and the rendering path worked. This gives no direct measurement for Horizon's engine, loading, controls or audio. [Steam](https://store.steampowered.com/app/2420110/) lists Windows and 150 GB of SSD space. There was no purchase.
+
+## Steam
+
+The [Black Myth: Wukong Benchmark Tool](https://store.steampowered.com/app/3132990/) version 1.0.3.14649 ran twice to its result screen. The repeat started from the installed Westwind window using Play. Both runs used DX12, Low, windowed mode, FSR at 100, motion blur off, full ray tracing off, frame generation off, VSync off and sound disabled. Both rendered moving water and forest scenery. The process loaded the D3DMetal framework and D3D12Core. A native sample during the first run recorded a D3D12 graphics command operating inside D3DMetal.
+
+| Display resolution reported by the tool | Average FPS | Low 5th | Minimum | Maximum |
+| --- | ---: | ---: | ---: | ---: |
+| 1168×730 | 96 | 71 | 3 | 120 |
+| 1440×900 | 82 | 55 | 19 | 117 |
+
+The first window and menu showed 1280×720. The results page instead showed 1168×730. Sampling may have affected the minimum. For the repeat, I chose 1440×900 in the tool, quit, reopened from Westwind and confirmed 1440×900 on the result page without a profiler. The 16:9 scene had black bars in the 16:10 window. The adapter label “AMD Compatibility Mode” comes from translation. Ignore the reported zero VRAM use.
+
+The first attempt crashed in the render thread before a score. I changed several options together, so the cause remains unknown. Both successful runs used Low, frame generation disabled and `-nosound`. After each completed run Steam recorded exit code 0xc0000409 when quitting via the game's menu. Relaunch worked. No crash-free or long-session claim follows from these scores.
+
+## Standalone checks
+
+[UE5 Benchmark](https://github.com/flyingllama87/UE5-Benchmark) ran its default scene in a window with D3D12 forced, VSync and sound off. Captures show distinct frames. The first run overlapped setup and Steam updates. The 1080p run used `-ForceRes` because Unreal initially chose 1440×900 on the scaled desktop. That incorrect run was stopped and excluded.
+
+| Resolution | Frames | Time | Effective FPS | 1% low | p99 frame time | Tool mean |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1280×720 | 3,805 | 116.05 s | 32.8 | 10.1 | 56.3 ms | 35.18 |
+| 1920×1080 | 3,353 | 116.03 s | 28.9 | 11.5 | 60.1 ms | 30.52 |
+
+The [benchmark source](https://github.com/flyingllama87/UE5-Benchmark/blob/main/Source/Benchmark/BenchmarkManager.cpp) averages instantaneous FPS. [metrics.swift](metrics.swift) reconstructs frame durations from its rounded FPS CSV. Effective FPS is frame count divided by total duration. The 1% low is the reciprocal of the mean duration of the slowest 1% of frames, rounded up to a whole frame count. This differs from Wukong’s “Low 5th” label. D3DMetal logged a missing UAV barrier warning. The low figures reflect real pauses, including startup.
+
+[GravityMark](https://gravitymark.tellusim.com/) 1.89 rendered 200,000 asteroids in Direct3D 12 at 1280×720, rasterization, temporal antialiasing, ray tracing off and VSync off. It reported 146.0 FPS. The timing export has 24,384 frames over 167.04 seconds, or 145.97 FPS. D3DMetal warned about unsupported query operations. Treat this as application throughput, not physical display refresh or GPU timing. No leaderboard submission was made.
+
+[probe.cpp](probe.cpp) drew a triangle on a 64×64 Direct3D 12 hardware target. The program waited on a fence, read back 512 green and 3,584 red pixels, and matched every location. Both D3DMetal and the optional Mullion renderer passed. They exposed feature level 12.1 and shader model 6.8 within the tested ranges. The two renderers were compared in UE5. Only D3DMetal was tested in Wukong and GravityMark.
+
+## Local evidence
+
+Open **Logs** in [Westwind](README.md). The screenshots and frame data stay on the Mac in `~/Library/Application Support/Westwind/Logs`. The repository excludes account data and binaries.
+
+| Folder or file | Contents |
+| --- | --- |
+| `wukong-900` | Confirmed run, Steam launch line, settings, frames and result.png |
+| `wukong-first` | First completed run, active command sample and result.png |
+| `first-720` | UE5 frames, CSV and metrics |
+| `20261220T063541Z-49326-benchmark-1080p` | UE5 1080p result, CSV and metrics |
+| `gravity-720` | GravityMark captures, timing export and log |
+| `probe.log` and `mullion-probe.log` | Hardware checks |
