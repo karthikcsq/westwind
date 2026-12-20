@@ -18,6 +18,7 @@ plutil -lint Info.plist
 zsh -n westwind
 cp Info.plist "$app/Contents/"
 install -m 755 westwind "$res/"
+swiftc -O tune.swift -o "$res/tune"
 swiftc -O metrics.swift -o "$res/metrics"
 swiftc -O -parse-as-library Westwind.swift -o "$app/Contents/MacOS/Westwind"
 swift icon.swift "$work/icon.png"

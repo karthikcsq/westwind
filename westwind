@@ -13,12 +13,12 @@ steam="$WINEPREFIX/drive_c/Program Files (x86)/Steam"
 ue="$base/Benchmarks/UE5Benchmark-Windows"
 logs="$base/Logs"
 fail() { print -ru2 -- "$*"; exit 1; }
-usage() { fail 'Usage: westwind doctor | steam | play ID [args...] | install ID | run FILE.exe [args...] | compare [720|1080] | benchmark [720|1080] | gravity [720|1080] | probe | logs'; }
+usage() { fail 'Usage: westwind doctor | steam | play ID [args...] | install ID | run FILE.exe [args...] | tune [720|1080] | tuned [720|1080] | compare [720|1080] | benchmark [720|1080] | gravity [720|1080] | probe | logs'; }
 action=${1:-help}
 (( $# )) && shift
 case "$action" in
     logs) mkdir -p "$logs"; exec open "$logs" ;;
-    doctor|steam|play|install|run|compare|benchmark|gravity|probe) ;;
+    doctor|steam|play|install|run|tune|tuned|compare|benchmark|gravity|probe) ;;
     *) usage ;;
 esac
 case "$GRAPHICS_BACKEND" in d3dmetal|dxmt) ;; *) fail 'Choose d3dmetal or dxmt.' ;; esac
@@ -96,13 +96,57 @@ case "$action" in
             cat "$log"
             grep -q '^PASS d3d12 hardware render' "$log" || fail 'Pixel test did not pass.'
         fi ;;
-    compare|benchmark|gravity)
+    tune|tuned|compare|benchmark|gravity)
         (( $# <= 1 )) || usage
         height=${1:-720}
         case "$height" in 720) width=1280 ;; 1080) width=1920 ;; *) usage ;; esac
         zmodload zsh/system
         touch "$logs/.benchmark.lock"
         zsystem flock -t 0 -f lockfd "$logs/.benchmark.lock" 2>/dev/null || fail 'Another benchmark is running.'
+        if [[ "$action" == tune || "$action" == tuned ]]; then
+            export GRAPHICS_BACKEND=d3dmetal
+            profile="$logs/tune-$height.txt"
+            pair="$logs/$stamp-$action-${height}p"
+            mkdir "$pair"
+            modes=(baseline candidate)
+            if [[ "$action" == tuned ]]; then
+                [[ -s "$profile" ]] || fail 'Run Tune UE5 at this resolution first.'
+                mode=$(head -1 "$profile")
+                [[ "$mode" == baseline || "$mode" == candidate ]] || fail 'Invalid profile. Run Tune UE5 again.'
+                modes=("$mode")
+            fi
+            power=$(pmset -g batt | head -1)
+            for mode in "${modes[@]}"; do
+                dest="$pair/$mode"
+                mkdir "$dest"
+                log="$dest/probe.log"
+                export METALSHARP_PIPELINE_CACHE=0
+                if [[ "$mode" == candidate ]]; then export METALSHARP_PIPELINE_CACHE=1; fi
+                { print -r -- "d3dmetal ${width}x$height cache=$METALSHARP_PIPELINE_CACHE"; pmset -g batt; } > "$dest/settings.txt"
+                cd "$base/Benchmarks"
+                run_wine "$PWD/probe.exe"
+                grep -q '^PASS d3d12 hardware render' "$log" || fail 'DX12 pixel test failed.'
+                log="$dest/wine.log"
+                run_scene
+                if [[ "$mode" == candidate ]]; then
+                    grep -q 'metalsharp: pipeline cache: classic only' "$log" || fail 'Could not verify the pipeline cache.'
+                fi
+                [[ "$(pmset -g batt | head -1)" == "$power" ]] || fail 'Power source changed. Run again.'
+            done
+            if [[ "$action" == tune ]]; then
+                "$here/tune" "$pair/baseline/metrics.txt" "$pair/candidate/metrics.txt" > "$pair/decision.txt"
+                cp "$pair/decision.txt" "$pair/profile.txt"
+                mv "$pair/profile.txt" "$profile"
+                { print 'Tuning D3DMetal'; tail -n +2 "$profile"; } > "$pair/latest.txt"
+            else
+                label=Standard
+                if [[ "$mode" == candidate ]]; then label=Cache; fi
+                print -r -- "D3DMetal ($label)  $(head -1 "$dest/metrics.txt")" > "$pair/latest.txt"
+            fi
+            cat "$pair/latest.txt"
+            mv "$pair/latest.txt" "$logs/latest.txt"
+            exit 0
+        fi
         if [[ "$action" == compare ]]; then
             # Keep the lock across both runs. Each backend gets independent evidence.
             pair="$logs/$stamp-compare-${height}p"

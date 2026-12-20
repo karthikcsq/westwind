@@ -14,6 +14,7 @@ ue="$base/Benchmarks/UE5Benchmark-Windows"
 mkdir -p "$bin" "$steam" "$ue" "$HOME/My App" "$base/Prefix/drive_c/Program Files/GravityMark/bin"
 touch "$base/Prefix/system.reg" "$steam/steam.exe" "$HOME/My App/Play.EXE"
 cp westwind "$work/"
+swiftc tune.swift -o "$work/tune"
 swiftc metrics.swift -o "$work/metrics"
 cli="$work/westwind"
 cat > "$bin/wine" <<'SH'
@@ -24,6 +25,7 @@ print -rl -- "$PWD" "$@" > "$CAPTURE"
 case "$1" in
     *probe.exe)
         [[ "$GRAPHICS_BACKEND" != "${FAIL_PROBE:-}" ]] || exit 1
+        print 'metalsharp: pipeline cache: classic only'
         print 'PASS d3d12 hardware render' ;;
     GravityMark.exe)
         print 'Creating 1280x720 Direct3D12 Window'
@@ -41,6 +43,9 @@ case "$1" in
             exit 42
         fi ;;
     *Benchmark-Win64-Shipping.exe)
+        if [[ "${METALSHARP_PIPELINE_CACHE:-}" == 1 && -z "${NO_CACHE:-}" ]]; then
+            print 'metalsharp: pipeline cache: classic only'
+        fi
         [[ -z "${SKIP_RESULTS:-}" ]] || exit 0
         print -r -- 50.0 > BenchmarkResults.txt
         print -r -- 'Hardware - D3D12 - 1920x1080' >> BenchmarkResults.txt
@@ -82,6 +87,17 @@ grep -q '<polyline' "$base/Logs/comparison.svg"
 if grep -q 'Hardware' "$base/Logs/comparison.svg"; then exit 1; fi
 FAIL_PROBE=dxmt reject compare 1080
 grep -q 'D3DMetal 25% faster' "$base/Logs/latest.txt"
+reject tuned 1080
+WESTWIND_RENDERER=dxmt "$cli" tune 1080
+grep -q '^baseline$' "$base/Logs/tune-1080.txt"
+NO_CACHE=1 reject tune 1080
+grep -q '^baseline$' "$base/Logs/tune-1080.txt"
+"$cli" tuned 1080
+grep -q 'D3DMetal (Standard)' "$base/Logs/latest.txt"
+print candidate > "$base/Logs/tune-1080.txt"
+"$cli" tuned 1080
+grep -q 'D3DMetal (Cache)' "$base/Logs/latest.txt"
+reject tuned 720
 reject benchmark 720
 touch "$ue/BenchmarkResults.txt" "$ue/BenchmarkResultsPerFrame.csv"
 export SKIP_RESULTS=1

@@ -12,6 +12,22 @@ Use **Show chart in Finder** for a shareable SVG of frames completed each second
 
 ![Example 1080p comparison on an M5 Pro](comparison.svg)
 
+## Tune UE5
+
+Click **Tune UE5** to measure standard D3DMetal against [MetalSharp's experimental pipeline cache](https://github.com/metalsharp/MetalSharp-Wine/blob/v17.0/docs/OPTIONS.md#pipeline-cache). This always uses D3DMetal, regardless of the sidebar. Keep the Mac on the same power source. Both passes must finish the same scene and pass the pixel check. **Run tuned** repeats the saved choice at this resolution.
+
+Westwind selects caching when effective FPS improves by at least 5% and 1% lows drop by at most 5%, or when 1% lows improve by at least 10% and effective FPS drops by at most 2%. Otherwise it keeps standard settings. See `Logs/tune-1080.txt` or `Logs/tune-720.txt` for the decision. Interrupted tests leave the previous choice intact.
+
+The first cache run may spend time creating archives. Repeat before drawing conclusions. Each pair runs standard first. The thresholds are rules of thumb. Retest after OS or runtime changes. This profile applies only to the UE5 test. A separate game's shaders and bottlenecks can differ.
+
+## Game profiles
+
+Pick a renderer for each Steam ID or local EXE, or choose **Follow sidebar**. D3DMetal users can opt into pipeline caching per title. This can use additional disk space. Turning it off keeps the archives on disk.
+
+Exit Windows Steam completely before changing settings, then use **Play** on the desired title. Steam passes its launch environment to games it starts. A game started from an already running Steam session can inherit the previous game's settings. **Open Steam** uses the sidebar defaults.
+
+[Share a game profile or browse measured results](community.md). Reports are voluntary and public. Westwind never uploads your measurements.
+
 ## Play
 
 Open `~/Applications/Westwind.app`. After installing the free [Black Myth benchmark](https://store.steampowered.com/app/3132990/) in Windows Steam, choose **Black Myth: Wukong** and **Play**, press a key at the title screen, then choose **Benchmark** and confirm. Shader compilation can take a minute. Use the standard launch mode. The saved run on the test machine is a local screenshot.
@@ -51,6 +67,8 @@ ww="$HOME/Applications/Westwind.app/Contents/Resources/westwind"
 "$ww" steam
 "$ww" install 3132990
 "$ww" play 3132990 -dx12 -windowed -ResX=1440 -ResY=900 -nosound -NoVSync
+"$ww" tune 1080
+"$ww" tuned 1080
 "$ww" compare 1080
 "$ww" benchmark 720
 "$ww" gravity 720
@@ -66,10 +84,12 @@ The CLI defaults to D3DMetal independently of the GUI preference. Steam commands
 ```zsh
 for script in westwind build.sh setup.sh test-launcher.sh; do zsh -n "$script" || exit 1; done
 bash -n test-metrics.sh
+bash -n test-tune.sh
 plutil -lint Info.plist
 swiftc -parse-as-library -typecheck Westwind.swift
 ./test-launcher.sh
 ./test-metrics.sh
+./test-tune.sh
 codesign --verify --strict --deep "$HOME/Applications/Westwind.app"
 ```
 

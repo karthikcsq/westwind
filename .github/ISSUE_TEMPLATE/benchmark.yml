@@ -1,0 +1,72 @@
+name: Game performance report
+description: Share a measured game run or a reproducible failure on your Mac.
+title: "[Benchmark] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This is a public issue under your GitHub username. Sharing is optional. Review the [reporting guide](https://github.com/karthikcsq/westwind/blob/main/community.md) before submitting.
+        Use the title for the game, chip and renderer. A standalone test belongs under its own name. Leave out forecasts.
+  - type: dropdown
+    id: workload
+    attributes:
+      label: What did you run?
+      options:
+        - Gameplay
+        - Built-in game benchmark
+        - Separate benchmark tool
+    validations:
+      required: true
+  - type: input
+    id: title-build
+    attributes:
+      label: Exact title, version or build, and store
+      description: Include the public Steam App ID if applicable. Keep your personal Steam ID private.
+    validations:
+      required: true
+  - type: input
+    id: hardware
+    attributes:
+      label: Mac and power settings
+      description: Include the chip, GPU core count, unified memory, macOS version, power source and power mode.
+    validations:
+      required: true
+  - type: textarea
+    id: software
+    attributes:
+      label: Launcher and graphics setup
+      description: Include launcher and Wine versions, graphics API, renderer and version, sync mode and any cache settings. Mark unknown details explicitly.
+    validations:
+      required: true
+  - type: textarea
+    id: graphics
+    attributes:
+      label: Game settings
+      description: List confirmed output resolution, render scale or upscaler mode, preset, frame generation, ray tracing, VSync and FPS cap. Include relevant overrides without personal paths. If startup failed, say which settings were unreachable.
+    validations:
+      required: true
+  - type: textarea
+    id: route
+    attributes:
+      label: Steps to reproduce
+      description: Identify the scene or benchmark, route, duration, run order, warm-up and repeat count. Explain what changed between runs.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Measured results or failure evidence
+      description: |
+        Name the measurement tool. Copy the score lines for each run with their original labels and units, or describe the failure point and a redacted error if available.
+        Include stutters, missing graphics, audio problems and crashes. A cropped score image or sanitized chart is optional. Keep logs private.
+    validations:
+      required: true
+  - type: checkboxes
+    id: review
+    attributes:
+      label: Before posting
+      options:
+        - label: I ran the named title myself. All scores come from that workload.
+          required: true
+        - label: I checked all text and attachments for personal data, credentials and private files.
+          required: true

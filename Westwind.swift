@@ -101,11 +101,12 @@ final class Launcher: ObservableObject {
     @Published var renderer: String {
         didSet {
             UserDefaults.standard.set(renderer, forKey: "renderer")
-            status = StatusLine(kind: .info, text: "For Steam games, exit Windows Steam and reopen it here to switch renderers.")
+            status = StatusLine(kind: .info, text: "After changing these settings, exit Windows Steam completely, then click Play here.")
         }
     }
     @Published var steamReady = false
     @Published var benchmarkReady = false
+    @Published var tunedHeights: Set<Int> = []
     @Published var scriptReady = false
     @Published var installed: Set<String> = []
     @Published var running: [String: String] = [:]      // task key -> label
@@ -116,6 +117,12 @@ final class Launcher: ObservableObject {
 
     @Published var launchArgs: [String: String] {
         didSet { UserDefaults.standard.set(launchArgs, forKey: "launchArgs") }
+    }
+    @Published var cachedTitles: Set<String> {
+        didSet { UserDefaults.standard.set(Array(cachedTitles), forKey: "cachedTitles") }
+    }
+    @Published var rendererOverrides: [String: String] {
+        didSet { UserDefaults.standard.set(rendererOverrides, forKey: "rendererOverrides") }
     }
     @Published var customID: String {
         didSet { UserDefaults.standard.set(customID, forKey: "customID") }
@@ -130,6 +137,9 @@ final class Launcher: ObservableObject {
     init() {
         let d = UserDefaults.standard
         renderer = d.string(forKey: "renderer") == "dxmt" ? "dxmt" : "d3dmetal"
+        cachedTitles = Set(d.stringArray(forKey: "cachedTitles") ?? [])
+        rendererOverrides = (d.dictionary(forKey: "rendererOverrides") as? [String: String] ?? [:])
+            .filter { $0.value == "dxmt" || $0.value == "d3dmetal" }
         launchArgs = d.dictionary(forKey: "launchArgs") as? [String: String] ?? ["steam:3132990": "-dx12 -windowed -ResX=1440 -ResY=900 -nosound -NoVSync"]
         customID = d.string(forKey: "customID") ?? ""
         localExe = d.string(forKey: "localExe") ?? ""
@@ -142,6 +152,13 @@ final class Launcher: ObservableObject {
         let fm = FileManager.default
         steamReady = fm.fileExists(atPath: Paths.steamExe.path)
         benchmarkReady = fm.fileExists(atPath: Paths.benchmarkExe.path)
+        let available = Set([720, 1080].filter { height in
+            let url = Paths.logs.appendingPathComponent("tune-\(height).txt")
+            guard let report = try? String(contentsOf: url, encoding: .utf8),
+                  let profile = report.split(whereSeparator: \.isNewline).first else { return false }
+            return profile == "baseline" || profile == "candidate"
+        })
+        if available != tunedHeights { tunedHeights = available }
         scriptReady = Paths.script.map { fm.isExecutableFile(atPath: $0.path) } ?? false
 
         var ids = Set(LibraryItem.featured.map(\.id))
@@ -185,7 +202,7 @@ final class Launcher: ObservableObject {
     func isRunning(_ key: String) -> Bool { running[key] != nil }
 
     /// Spawn the bundled script. Returns immediately; the child may live as long as the game.
-    func run(key: String, label: String, _ arguments: [String]) {
+    func run(key: String, label: String, _ arguments: [String], profile: String? = nil) {
         guard running[key] == nil else { return }
         guard let script = Paths.script, FileManager.default.isExecutableFile(atPath: script.path) else {
             status = StatusLine(kind: .error, text: "Launcher script is missing from the app bundle.")
@@ -196,7 +213,10 @@ final class Launcher: ObservableObject {
         process.executableURL = script
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
-        environment["WESTWIND_RENDERER"] = renderer
+        let title = profile ?? key
+        let selected = rendererOverrides[title] ?? renderer
+        environment["WESTWIND_RENDERER"] = selected
+        environment["METALSHARP_PIPELINE_CACHE"] = selected == "d3dmetal" && cachedTitles.contains(title) ? "1" : "0"
         process.environment = environment
         process.currentDirectoryURL = Paths.home
         process.standardInput = FileHandle.nullDevice
@@ -616,9 +636,32 @@ struct ArgumentsField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            Picker("Renderer for this title", selection: Binding(
+                get: { launcher.rendererOverrides[key] ?? "" },
+                set: { launcher.rendererOverrides[key] = $0.isEmpty ? nil : $0 }
+            )) {
+                Text("Follow sidebar").tag("")
+                Text("Mullion").tag("dxmt")
+                Text("D3DMetal 4 (evaluation)").tag("d3dmetal")
+            }
+            .pickerStyle(.menu)
+            if (launcher.rendererOverrides[key] ?? launcher.renderer) == "d3dmetal" {
+                Toggle("Save Metal pipelines for later launches", isOn: Binding(
+                    get: { launcher.cachedTitles.contains(key) },
+                    set: { if $0 { launcher.cachedTitles.insert(key) } else { launcher.cachedTitles.remove(key) } }
+                )).font(.callout)
+                .help("Experimental. Uses disk space and may slow the first run.")
+            }
+            if key.hasPrefix("steam:") {
+                Text("After changing these settings, exit Windows Steam completely, then click Play here.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text("Launch arguments")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(.secondary)
+                .padding(.top, 6)
             TextField("Optional, e.g. -windowed", text: $text.value)
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 12, design: .monospaced))
@@ -810,7 +853,7 @@ struct LocalExeDetail: View {
                         Button {
                             let extra = splitArguments(launcher.args(for: key))
                             let name = URL(fileURLWithPath: launcher.localExe).lastPathComponent
-                            launcher.run(key: "exe", label: "Running \(name)", ["run", launcher.localExe] + extra)
+                            launcher.run(key: "exe", label: "Running \(name)", ["run", launcher.localExe] + extra, profile: key)
                         } label: {
                             HStack(spacing: 6) {
                                 if busy { ProgressView().controlSize(.small) } else { Image(systemName: "play.fill") }
@@ -861,7 +904,7 @@ struct BenchmarkDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Header(title: "DX12 benchmarks", subtitle: "Compare checks both renderers before scoring each run.") {
+            Header(title: "DX12 benchmarks", subtitle: "Compare renderers or test pipeline caching on D3DMetal.") {
                 SymbolTile(symbol: "gauge.with.dots.needle.67percent", size: 52)
             }
 
@@ -896,7 +939,7 @@ struct BenchmarkDetail: View {
                         .buttonStyle(.borderedProminent)
                         .controlSize(.large)
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!launcher.benchmarkReady || busy)
+                        .disabled(!launcher.benchmarkReady || busy || launcher.isRunning("probe"))
                     }
                     HStack {
                         Text("UE5 on both renderers, about 5 min").font(.callout)
@@ -907,12 +950,29 @@ struct BenchmarkDetail: View {
                         }.disabled(!launcher.benchmarkReady || launcher.isRunning("benchmark") || launcher.isRunning("probe"))
                     }
                     HStack {
+                        Text("D3DMetal cache off and on, ~5 min")
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button(launcher.running["benchmark"]?.hasPrefix("Tuning") == true ? "Tuning…" : "Tune UE5") {
+                            launcher.run(key: "benchmark", label: "Tuning UE5 at \(launcher.benchmarkHeight)p",
+                                         ["tune", String(launcher.benchmarkHeight)])
+                        }
+                        Button(launcher.running["benchmark"]?.hasPrefix("Tuned") == true ? "Running…" : "Run tuned") {
+                            launcher.run(key: "benchmark", label: "Tuned UE5 at \(launcher.benchmarkHeight)p",
+                                         ["tuned", String(launcher.benchmarkHeight)])
+                        }
+                        .disabled(!launcher.tunedHeights.contains(launcher.benchmarkHeight))
+                        .help("Run Tune UE5 first to save a profile at \(launcher.benchmarkHeight)p.")
+                    }
+                    .disabled(!launcher.benchmarkReady || launcher.isRunning("benchmark") || launcher.isRunning("probe"))
+                    HStack {
                         Text("200,000 asteroids").font(.callout)
                         Spacer()
                         Button(launcher.running["benchmark"]?.hasPrefix("GravityMark") == true ? "Running…" : "Run GravityMark") {
                             launcher.run(key: "benchmark", label: "GravityMark at \(launcher.benchmarkHeight)p",
                                          ["gravity", String(launcher.benchmarkHeight)])
-                        }.disabled(launcher.isRunning("benchmark"))
+                        }.disabled(launcher.isRunning("benchmark") || launcher.isRunning("probe"))
                     }
                     if let result = launcher.gravityResult {
                         Text("Latest GravityMark result").font(.caption).foregroundStyle(.secondary)

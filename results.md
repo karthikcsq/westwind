@@ -1,8 +1,24 @@
 # Westwind test report
 
-December 19, 2026 Pacific time. Apple M5 Pro, 20 GPU cores, 24 GiB unified memory, macOS 27.0.1 (26A434), Metal 4, battery power. All finished scenes used the same Wine prefix with Rosetta, MetalSharp Wine 17.0 (Wine 12.0-rc1) and MSync. D3DMetal 4 beta 4 was used unless specified.
+December 19, 2026 Pacific time. Apple M5 Pro, 20 GPU cores, 24 GiB unified memory, macOS 27.0.1 (26A434), Metal 4. Original runs used battery power. All finished scenes used the same Wine prefix with Rosetta, MetalSharp Wine 17.0 (Wine 12.0-rc1) and MSync. D3DMetal 4 beta 4 was used unless specified.
 
 **Horizon Forbidden West remains untested.** Steam and the rendering path worked. This gives no direct measurement for Horizon's engine, loading, controls or audio. [Steam](https://store.steampowered.com/app/2420110/) lists Windows and 150 GB of SSD space. There was no purchase.
+
+## Westwind 1.1 tuning on AC power
+
+The same M5 Pro ran the same UE5 scene at 1920×1080 on AC power. These runs are separate from the battery tests below. The standard and cache passes ran from **Tune UE5** in the installed app. Each used a 116-second scene with D3D12, windowed output, MSync, sound off and VSync off. No changes to resolution scale or quality presets. Window captures showed moving scenery and the D3DMetal framework was loaded for each measured variant.
+
+| Run in execution order | Effective FPS | 1% low FPS | p99 ms |
+| --- | ---: | ---: | ---: |
+| Cache warm-up | 27.9 | 10.4 | 63.1 |
+| Standard | 28.4 | 10.8 | 61.3 |
+| Warm pipeline cache | 28.7 | 11.1 | 59.3 |
+| Requested Metal 3 with `D3DM_MTL4=0` | 28.8 | 11.2 | 58.9 |
+| Requested `-norhithread` | 28.9 | 11.0 | 60.4 |
+
+MetalSharp reported reusing 327 classic pipelines during the cache test. Both passes matched every expected pixel. The improvement was below the selection thresholds, so Westwind saved Standard for 1080p. Westwind automates the Standard and Cache pair. The last two rows were independent experiments with the indicated flags. The benchmark confirms D3D12 and resolution, but does not report whether it honored each internal switch.
+
+Each configuration ran once. Small differences can reflect run order, background work and warm caches. No CrossOver run was performed. No result here measures Horizon Forbidden West.
 
 ## Comparing renderers at 1080p
 
