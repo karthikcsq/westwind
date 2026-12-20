@@ -4,6 +4,16 @@ December 19, 2026 Pacific time. Apple M5 Pro, 20 GPU cores, 24 GiB unified memor
 
 **Horizon Forbidden West remains untested.** Steam and the rendering path worked. This gives no direct measurement for Horizon's engine, loading, controls or audio. [Steam](https://store.steampowered.com/app/2420110/) lists Windows and 150 GB of SSD space. There was no purchase.
 
+## Comparing renderers at 1080p
+
+![Westwind frame rates on the M5 Pro](comparison.svg)
+
+In one paired run, D3DMetal completed more frames in 115 of the first 116 one-second intervals. It reached at least 30 frames in 43 intervals. Mullion did so in 0. Intervals use reconstructed completion times, so frames near a boundary can move by a second.
+
+The installed app ran **Compare** at 1920×1080 with D3D12, VSync and sound off, default UE5 scene settings and no other benchmark running. Both renderers passed the 4,096-pixel test. Loaded libraries and changing window captures confirmed the renderer and visible scene on each pass. Both had previous runs in their shader caches. D3DMetal ran first. Battery level fell during the test. The Metal driver logged counter heap warnings on Mullion and a UAV barrier warning on D3DMetal.
+
+Earlier separate runs measured 28.9 FPS with D3DMetal and 16.1 FPS with Mullion. Setting `MULLION_D3D12_METAL4=0` produced 15.7 FPS with a 7.8 FPS 1% low, so Westwind leaves the default unchanged. The tests compare renderers inside Westwind. They cannot establish a speed difference against another launcher or predict a specific game's performance.
+
 ## Steam
 
 The [Black Myth: Wukong Benchmark Tool](https://store.steampowered.com/app/3132990/) version 1.0.3.14649 ran twice to its result screen. The repeat started from the installed Westwind window using Play. Both runs used DX12, Low, windowed mode, FSR at 100, motion blur off, full ray tracing off, frame generation off, VSync off and sound disabled. Both rendered moving water and forest scenery. The process loaded the D3DMetal framework and D3D12Core. A native sample during the first run recorded a D3D12 graphics command operating inside D3DMetal.

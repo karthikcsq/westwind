@@ -10,6 +10,8 @@ After [setup](#install-or-rebuild), open **DX12 benchmarks**, choose 720p or 108
 
 Use **Show chart in Finder** for a shareable SVG of frames completed each second. It excludes usernames, paths and Steam data. The comparison preserves both CSVs under **Logs** and leaves your renderer selection alone. Repeat on the same power source with other games closed. Caches and run order can affect small differences. The 5% threshold is a display convention, not a statistical test. Check your game separately before depending on a result.
 
+![Example 1080p comparison on an M5 Pro](comparison.svg)
+
 ## Play
 
 Open `~/Applications/Westwind.app`. After installing the free [Black Myth benchmark](https://store.steampowered.com/app/3132990/) in Windows Steam, choose **Black Myth: Wukong** and **Play**, press a key at the title screen, then choose **Benchmark** and confirm. Shader compilation can take a minute. Use the standard launch mode. The saved run on the test machine is a local screenshot.
