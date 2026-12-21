@@ -13,6 +13,34 @@ steam="$base/Prefix/drive_c/Program Files (x86)/Steam"
 ue="$base/Benchmarks/UE5Benchmark-Windows"
 mkdir -p "$bin" "$steam" "$ue" "$HOME/My App" "$base/Prefix/drive_c/Program Files/GravityMark/bin"
 touch "$base/Prefix/system.reg" "$steam/steam.exe" "$HOME/My App/Play.EXE"
+# The profile must only write the tested override for this game.
+game="$steam/steamapps/common/Horizon Forbidden West Complete Edition"
+runtime="$bin/../share/metalsharp/runtime/d3dmetal-gptk3"
+profile="$game/.metalsharp/launch.env"
+reject_profile() { if zsh ./horizon.sh "$@" > "$work/output" 2>&1; then exit 1; fi }
+reject_profile
+mkdir -p "$game"
+touch "$game/HorizonForbiddenWest.exe"
+reject_profile
+mkdir -p "$runtime/external/D3DMetal.framework/Versions/A" "$runtime/wine/x86_64-windows"
+touch "$runtime/external/D3DMetal.framework/Versions/A/D3DMetal" "$runtime/wine/x86_64-windows/d3d12.dll"
+reject_profile --unknown
+zsh ./horizon.sh
+zsh ./horizon.sh
+diff -u <(print -r -- "D3DMETAL_RUNTIME_DIR=${runtime:A}") "$profile"
+print 'CUSTOM=1' >> "$profile"
+reject_profile
+reject_profile --remove
+grep -q '^CUSTOM=1$' "$profile"
+rm "$profile"
+ln -s "$work/link-target" "$profile"
+reject_profile
+[[ ! -e "$work/link-target" ]]
+unlink "$profile"
+zsh ./horizon.sh
+zsh ./horizon.sh --remove
+[[ ! -e "$profile" ]]
+
 cp westwind "$work/"
 swiftc tune.swift -o "$work/tune"
 swiftc metrics.swift -o "$work/metrics"

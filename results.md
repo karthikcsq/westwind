@@ -2,7 +2,16 @@
 
 December 19, 2026 Pacific time. Apple M5 Pro, 20 GPU cores, 24 GiB unified memory, macOS 27.0.1 (26A434), Metal 4. Original runs used battery power. All finished scenes used the same Wine prefix with Rosetta, MetalSharp Wine 17.0 (Wine 12.0-rc1) and MSync. D3DMetal 4 beta 4 was used unless specified.
 
-**Horizon Forbidden West remains untested.** Steam and the rendering path worked. This gives no direct measurement for Horizon's engine, loading, controls or audio. [Steam](https://store.steampowered.com/app/2420110/) lists Windows and 150 GB of SSD space. There was no purchase.
+## Horizon Forbidden West Complete Edition
+
+December 20, 2026. Windows Steam installed build 14835813 (game version 1.5.80.0) in the default Westwind library. The download was 104.1 GB and the installed files took 131.6 GB. [Steam](https://store.steampowered.com/app/2420110/) lists 150 GB of SSD space.
+
+| Configuration | Observed startup |
+| --- | --- |
+| D3DMetal 4 beta 4, default | Two runs exited with code 1 before the launcher appeared. Both logged `LLVM ERROR: MMapOstream: failed to allocate mmap'd buffer`. |
+| [D3DMetal 3 profile](README.md#horizon-forbidden-west) | The launcher opened after an emulated NVIDIA driver warning. The game rendered the startup animation, language and accessibility menus, and opening cinematic. |
+
+The game process loaded GPTK 3's D3DMetal framework and `d3d12.dll`. Its log reported a 1728 × 1080 back buffer. Window captures confirmed visible, changing frames. The test stopped during the opening cinematic. Main-menu navigation, gameplay, audio, long-session stability and FPS remain unverified.
 
 ## Westwind 1.1 tuning on AC power
 
@@ -18,7 +27,7 @@ The same M5 Pro ran the same UE5 scene at 1920×1080 on AC power. These runs are
 
 MetalSharp reported reusing 327 classic pipelines during the cache test. Both passes matched every expected pixel. The improvement was below the selection thresholds, so Westwind saved Standard for 1080p. Westwind automates the Standard and Cache pair. The last two rows were independent experiments with the indicated flags. The benchmark confirms D3D12 and resolution, but does not report whether it honored each internal switch.
 
-Each configuration ran once. Small differences can reflect run order, background work and warm caches. No CrossOver run was performed. No result here measures Horizon Forbidden West.
+Each configuration ran once. Small differences can reflect run order, background work and warm caches. No CrossOver run was performed. These UE5 numbers do not measure Horizon Forbidden West.
 
 ## Comparing renderers at 1080p
 
